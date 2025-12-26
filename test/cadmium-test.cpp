@@ -160,7 +160,7 @@ TEST_CASE("Cadmium-ORM: Database Create", "[database]")
     TemporaryDirectory t;
     fs::path dbFile = t.path() / "test.db";
     registerTables();
-    db::Database db(dbFile);
+    db::Database db(dbFile.string());
 
     db::Registry::syncTables(db);
 

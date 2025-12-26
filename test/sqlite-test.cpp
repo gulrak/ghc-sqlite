@@ -22,7 +22,7 @@ TEST_CASE("Database Basic", "[database]")
 {
     TemporaryDirectory t;
     fs::path dbFile = t.path() / "test.db";
-    db::Database db(dbFile);
+    db::Database db(dbFile.string());
     db.execute("CREATE TABLE test_table (id INTEGER PRIMARY KEY, floatval REAL, intval INTEGER, textval TEXT);");
     std::string result = db.executeForValue("SELECT name FROM sqlite_master WHERE type='table';");
     REQUIRE("test_table" == result);
@@ -32,7 +32,7 @@ TEST_CASE("Database Statement", "[database]")
 {
     TemporaryDirectory t;
     fs::path dbFile = t.path() / "test.db";
-    db::Database db{dbFile};
+    db::Database db{dbFile.string()};
     db::Session session{db};
     db.execute("CREATE TABLE test_table (id INTEGER PRIMARY KEY, floatval REAL, intval INTEGER, textval TEXT);");
     db::Statement stmt{session, "INSERT INTO test_table VALUES(1, 3.14, 1234, 'huzzli');"};
@@ -51,7 +51,7 @@ TEST_CASE("Database Statement Bind", "[database]")
 {
     TemporaryDirectory t;
     fs::path dbFile = t.path() / "test.db";
-    db::Database db(dbFile);
+    db::Database db(dbFile.string());
     db::Session session{db};
     db.execute("CREATE TABLE test_table (id INTEGER PRIMARY KEY, floatval REAL, intval INTEGER, textval TEXT);");
     db::Statement stmt{session, "INSERT INTO test_table VALUES(?,?,?,?);"};
@@ -74,7 +74,7 @@ TEST_CASE("Database Statement Bind by Stream Operator", "[database]")
 {
     TemporaryDirectory t;
     fs::path dbFile = t.path() / "test.db";
-    db::Database db(dbFile);
+    db::Database db(dbFile.string());
     db::Session session{db};
     int64_t id;
     int intval;
@@ -100,7 +100,7 @@ TEST_CASE("Database Simple Encryption", "[database]")
 #ifdef WITH_ENCRYPTION
     TemporaryDirectory t;
     fs::path dbFile = t.path() / "test.db";
-    db::Database db(dbFile, "1234", "5678");
+    db::Database db(dbFile.string(), "1234", "5678");
     db.execute("CREATE TABLE test_table (id INTEGER PRIMARY KEY, floatval REAL, intval INTEGER, textval TEXT);");
     std::string result = db.executeForValue("SELECT name FROM sqlite_master WHERE type='table';");
     REQUIRE("test_table" == result);
@@ -113,11 +113,11 @@ TEST_CASE("Database Reconnect Encryption", "[database]")
     TemporaryDirectory t;
     fs::path dbFile = t.path() / "test.db";
     {
-        db::Database db(dbFile, "1234", "5678");
+        db::Database db(dbFile.string(), "1234", "5678");
         db.execute("CREATE TABLE test_table (id INTEGER PRIMARY KEY, floatval REAL, intval INTEGER, textval TEXT);");
     }
     {
-        db::Database db(dbFile, "1234", "5678");
+        db::Database db(dbFile.string(), "1234", "5678");
         std::string result = db.executeForValue("SELECT name FROM sqlite_master WHERE type='table';");
         REQUIRE("test_table" == result);
     }

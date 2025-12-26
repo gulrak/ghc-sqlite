@@ -16,6 +16,7 @@
 #include <ghc/logger.hpp>
 #include "sqlite3/sqlite3.h"
 
+#include <algorithm>
 #include <iostream>
 
 #ifdef WITH_ENCRYPTION
