@@ -13,8 +13,6 @@
 
 #include <ghc/sqlite.hpp>
 
-#include <__ranges/join_view.h>
-
 #include <ghc/logger.hpp>
 #include "sqlite3/sqlite3.h"
 
