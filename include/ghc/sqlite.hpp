@@ -867,8 +867,9 @@ std::string join(R&& r, std::string_view delimiter)
         return {};
 
     out << *it;
+    auto delimiterStr = std::string(delimiter); // TODO: to support incomplete libstdc++ variants
     for (++it; it != end; ++it) {
-        out << delimiter;
+        out << delimiterStr;
         out << *it;
     }
 

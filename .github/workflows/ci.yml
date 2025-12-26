@@ -53,7 +53,7 @@ jobs:
       - name: Build (Windows)
         if: runner.os == 'Windows'
         run: |
-          cmake --build build --config RelWithDebInfo -- /m
+          cmake --build build --config RelWithDebInfo --parallel
 
       - name: Run tests
         run: |
