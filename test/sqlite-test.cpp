@@ -14,7 +14,7 @@ TEST_CASE("Database Create", "[database]")
 {
     TemporaryDirectory t;
     fs::path dbFile = t.path() / "test.db";
-    db::Database db(dbFile);
+    db::Database db(dbFile.string());
     REQUIRE(exists(dbFile));
 }
 
