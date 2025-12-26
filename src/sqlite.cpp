@@ -16,6 +16,8 @@
 #include <ghc/logger.hpp>
 #include "sqlite3/sqlite3.h"
 
+#include <iostream>
+
 #ifdef WITH_ENCRYPTION
 #if SQLITE_VERSION_NUMBER>=3032000
 #error "Custom encryption is not supported on this version of SQLite3"
