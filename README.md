@@ -1,4 +1,4 @@
-### SQLite C++20 ORM (ghc::sqlite)
+# SQLite C++20 ORM (ghc::sqlite)
 
 [![C++20](https://img.shields.io/badge/C%2B%2B-20-blue.svg)](https://en.cppreference.com/w/cpp/20)
 [![SQLite3](https://img.shields.io/badge/SQLite3-3.47.0-blue.svg)](https://www.sqlite.org/)
@@ -8,7 +8,12 @@
 > :warning: **Still highly experimental**: The project is in active development and API may change,
 > and there sure are bugs! Use at your own risk!
 
-ghc::sqlite is a minimal, modern C++20 ORM for SQLite3. It lets you:
+ghc::sqlite is a minimal, modern C++20 ORM for SQLite3. It it is based on SQLite3 code I wrote
+in 2011 for some internal projects. This year, while working on my CHIP-8 environment Cadmium,
+I decided to use an ORM for some database work and added enough feature to fulfill the needs
+of that project.
+
+## Features
 
 - Describe your data as plain structs
 - Register those structs as tables
@@ -16,43 +21,56 @@ ghc::sqlite is a minimal, modern C++20 ORM for SQLite3. It lets you:
 - Use type-safe, composable query expressions
 - Perform CRUD via a simple `Session`
 
+## Limitations
+
+- All records are expected to have an `id` column of type `int`or `int64_t` as the first registered element
+- The id is the primary key
+- No support for composite primary- or foreign-keys
+- No join queries
+- No support for views, triggers
+- lots of other things I didn't think of yet...
+
+The library grows with my needs, and I might accept contributions, but I feel it is too early to
+consider it production-ready or ready for general use. At this stage, it is more of a proof-of-concept.
+
+So please don't ask me if or when it will support a specific feature yet, and don't put effort into huge
+changes, as I might find them not fitting my direction and reject them. Be warned. :wink:
+
 The library bundles SQLite3 3.47.0 (amalgamated) and exposes a small, RAII-friendly API.
 
 ---
 
-### Table of Contents
+## Table of Contents
 
 <!-- TOC -->
-    * [SQLite C++20 ORM (ghc::sqlite)](#sqlite-c20-orm-ghcsqlite)
-    * [Table of Contents](#table-of-contents)
-    * [What it looks like (Quick Start)](#what-it-looks-like-quick-start)
-    * [Installation](#installation)
-    * [Core Concepts](#core-concepts)
-      * [Database and Session](#database-and-session)
-      * [Defining Models (structs)](#defining-models-structs)
-      * [Registering Tables](#registering-tables)
-      * [Schema Sync](#schema-sync)
-      * [Transactions](#transactions)
-    * [CRUD Operations](#crud-operations)
-    * [Querying](#querying)
-      * [Selecting specific fields](#selecting-specific-fields)
-    * [Relationships and Constraints](#relationships-and-constraints)
-      * [Foreign keys](#foreign-keys)
-      * [Unique constraints](#unique-constraints)
-      * [Optional (nullable) fields](#optional-nullable-fields)
-      * [BLOB fields](#blob-fields)
-    * [Manual SQL (Statement)](#manual-sql-statement)
-    * [Error handling](#error-handling)
-    * [Threading & Concurrency](#threading--concurrency)
-    * [Logging](#logging)
-    * [Building & Running Tests](#building--running-tests)
-    * [FAQ](#faq)
-    * [License](#license)
+* [What it looks like (Quick Start)](#what-it-looks-like-quick-start)
+* [Installation](#installation)
+* [Core Concepts](#core-concepts)
+  * [Database and Session](#database-and-session)
+  * [Defining Models (structs)](#defining-models-structs)
+  * [Registering Tables](#registering-tables)
+  * [Schema Sync](#schema-sync)
+  * [Transactions](#transactions)
+* [CRUD Operations](#crud-operations)
+* [Querying](#querying)
+  * [Selecting specific fields](#selecting-specific-fields)
+* [Relationships and Constraints](#relationships-and-constraints)
+  * [Foreign keys](#foreign-keys)
+  * [Unique constraints](#unique-constraints)
+  * [Optional (nullable) fields](#optional-nullable-fields)
+  * [BLOB fields](#blob-fields)
+* [Manual SQL (Statement)](#manual-sql-statement)
+* [Error handling](#error-handling)
+* [Threading & Concurrency](#threading--concurrency)
+* [Logging](#logging)
+* [Building & Running Tests](#building--running-tests)
+* [FAQ](#faq)
+* [License](#license)
 <!-- TOC -->
 
 ---
 
-### What it looks like (Quick Start)
+## What it looks like (Quick Start)
 
 ```cpp
 #include <ghc/sqlite.hpp>
@@ -106,7 +124,7 @@ int main() {
 
 ---
 
-### Installation
+## Installation
 
 Requirements:
 
@@ -118,9 +136,9 @@ Include in your CMake project by adding this repository and linking against the 
 
 ---
 
-### Core Concepts
+## Core Concepts
 
-#### Database and Session
+### Database and Session
 
 - `db::Database` manages one or more SQLite connections and is safe to use across threads. Constructor:
   - `Database(const std::string& path, uint8_t concurrency = 1)`
@@ -134,7 +152,7 @@ db.execute("PRAGMA journal_mode=WAL;");
 auto val = db.executeForValue("SELECT 1;"); // ValueRef convertible to int/double/string
 ```
 
-#### Defining Models (structs)
+### Defining Models (structs)
 
 Define plain C++ structs with fields you want to persist. Supported field types include:
 
@@ -156,7 +174,7 @@ struct Document {
 };
 ```
 
-#### Registering Tables
+### Registering Tables
 
 Use `db::Table<T>("table_name")` to declare columns and then `.registerTable()` once at startup.
 
@@ -184,7 +202,7 @@ Notes:
 - The first column you register must be the `id` and becomes `INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL`.
 - For unique constraints on a single column: `.column("email", &User::email, /*isUnique=*/true)`.
 
-#### Schema Sync
+### Schema Sync
 
 Call `db::Registry::syncTables(db);` once after registration to create or evolve tables. It inspects SQLite schema and applies non-destructive changes when possible.
 
@@ -194,7 +212,7 @@ db::Database db{"app.db"};
 db::Registry::syncTables(db);
 ```
 
-#### Transactions
+### Transactions
 
 `db::Transaction` is RAII. Commit explicitly or it will roll back on destruction.
 
@@ -209,7 +227,7 @@ tx.commit(); // or tx.commitAndReopen() to start a fresh transaction immediately
 
 ---
 
-### CRUD Operations
+## CRUD Operations
 
 All CRUD is performed via `db::Session`.
 
@@ -237,7 +255,7 @@ auto allUsers = session.fetchAll<User>(); // std::vector<User>
 
 ---
 
-### Querying
+## Querying
 
 Use `session.select<T>()` with expression builders. To refer to a column, use `db::col(&T::member)`. Combine predicates using `&&`, `||`, and `!`. Comparison operators are overloaded. Use `db::like(col, pattern)` for `LIKE`.
 
@@ -269,7 +287,7 @@ for (auto& u : result) {
 }
 ```
 
-#### Selecting specific fields
+### Selecting specific fields
 
 Select a single field/column when you only need one value type.
 
@@ -285,9 +303,9 @@ for (const auto& e : emails) {
 
 ---
 
-### Relationships and Constraints
+## Relationships and Constraints
 
-#### Foreign keys
+### Foreign keys
 
 Use the `.column(name, &T::member, refTable, refColumn, onUpdate, onDelete)` overload.
 
@@ -301,7 +319,7 @@ db::Table<Document>("documents")
     .registerTable();
 ```
 
-#### Unique constraints
+### Unique constraints
 
 Pass `true` as the 3rd argument to the simple `.column` overload.
 
@@ -312,7 +330,7 @@ db::Table<User>("users")
     .registerTable();
 ```
 
-#### Optional (nullable) fields
+### Optional (nullable) fields
 
 Use `std::optional<T>` in your struct to allow NULL values.
 
@@ -328,7 +346,7 @@ db::Table<Profile>("profiles")
     .registerTable();
 ```
 
-#### BLOB fields
+### BLOB fields
 
 Use `std::vector<uint8_t>` (or `std::vector<int8_t>`) for BLOB columns.
 
@@ -341,7 +359,7 @@ db::Table<BinaryAsset>("assets").column("id", &BinaryAsset::id)
 
 ---
 
-### Manual SQL (Statement)
+## Manual SQL (Statement)
 
 You can always drop down to raw SQL with `db::Statement`. Bind parameters by index, by name, or via stream operators.
 
@@ -367,7 +385,7 @@ while (query.step()) {
 
 ---
 
-### Error handling
+## Error handling
 
 Operations throw `db::Exception` on failure.
 
@@ -381,7 +399,7 @@ try {
 
 ---
 
-### Threading & Concurrency
+## Threading & Concurrency
 
 `db::Database` can manage multiple SQLite connections for multi-threaded access. Set the `concurrency` in the constructor to the number of simultaneous connections you expect. Statements block if no free connection is available until one is released.
 
@@ -391,7 +409,7 @@ db::Database db{"app.db", /*concurrency=*/4};
 
 ---
 
-### Logging
+## Logging
 
 The library uses it's own minimal logging framework. To facilitate your own logging, define
 GHC_CUSTOM_LOGGER_PROVIDED and needs to provide the macros:
@@ -401,7 +419,7 @@ GHC_CUSTOM_LOGGER_PROVIDED and needs to provide the macros:
  * `DEBUG_LOG(fmt_str, ...)` (only expected to be expanding to actual logging on debug builds)
 
 
-### Building & Running Tests
+## Building & Running Tests
 
 The project uses CMake and Catch2 v3. In CLion, prefer building targets:
 
@@ -422,7 +440,7 @@ ctest --output-on-failure
 
 ---
 
-### FAQ
+## FAQ
 
 - Do I have to write CREATE TABLE SQL?  
   No. Register your structs and call `Registry::syncTables(db)`.
@@ -441,6 +459,6 @@ ctest --output-on-failure
 
 ---
 
-### License
+## License
 
 MIT — see [LICENSE](LICENSE).
