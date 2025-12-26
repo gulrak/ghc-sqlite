@@ -4,6 +4,7 @@
 [![SQLite3](https://img.shields.io/badge/SQLite3-3.47.0-blue.svg)](https://www.sqlite.org/)
 [![License](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 ![platforms](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-blue)
+[![Build Status](https://github.com/gulrak/ghc-sqlite/actions/workflows/ci.yml/badge.svg)](https://github.com/gulrak/ghc-sqlite/actions/workflows/ci.yml)
 
 > :warning: **Still highly experimental**: The project is in active development and API may change,
 > and there sure are bugs! Use at your own risk!
