@@ -106,6 +106,12 @@ public:
     explicit Exception(const std::string& msg);
 };
 
+class ConstraintViolationException : public Exception
+{
+public:
+    explicit ConstraintViolationException(const std::string& msg);
+};
+
 // Concepts to keep expressions from multiple tables from mixing.
 template <class A, class B>
 concept SameTable = std::is_same_v<typename A::table_type, typename B::table_type>;

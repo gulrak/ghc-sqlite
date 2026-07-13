@@ -28,6 +28,44 @@ int sqlite3_key_v2(sqlite3* db, const char* zDbName, const void* pKey, int nKey)
 }
 #endif
 
+#include <cstdint>
+
+#if defined(_WIN32)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <Windows.h>
+
+inline std::uint64_t thisThreadId() noexcept {
+    return static_cast<std::uint64_t>(::GetCurrentThreadId());
+}
+
+#elif defined(__APPLE__)
+#include <pthread.h>
+
+inline std::uint64_t thisThreadId() noexcept {
+    std::uint64_t tid = 0;
+    // pthread_threadid_np returns 0 on success
+    (void)::pthread_threadid_np(nullptr, &tid);
+    return tid;
+}
+
+#elif defined(__linux__)
+#include <unistd.h>
+#include <sys/syscall.h>
+
+inline std::uint64_t thisThreadId() noexcept {
+    // syscall(SYS_gettid) returns pid_t (signed), but thread ids are non-negative.
+    return static_cast<std::uint64_t>(::syscall(SYS_gettid));
+}
+
+#else
+#error "thisThreadId(): unsupported platform (need Windows, macOS, or Linux)."
+#endif
+
 #define SQLITE3X(call)                                    \
     do {                                                  \
         if (sqlite3_##call != SQLITE_OK)                  \
@@ -68,6 +106,11 @@ struct Session::SharedSession
         }
     }
 };
+
+ConstraintViolationException::ConstraintViolationException(const std::string& msg)
+    : Exception(msg)
+{
+}
 
 Session::Session(Database& db)
     : _sharedSession(std::make_shared<SharedSession>(db))
@@ -312,6 +355,9 @@ int64_t Statement::execute()
     if (rc == SQLITE_ROW) {
         throw Exception("ghc::sqlite::Statement::execute() called for a query statement with results!");
     }
+    if (rc == SQLITE_CONSTRAINT) {
+        throw ConstraintViolationException(sqlite3_errmsg(connection()));
+    }
     if (rc != SQLITE_OK) {
         throw Exception(sqlite3_errmsg(connection()));
     }
@@ -460,7 +506,7 @@ int64_t Database::lastInsertRowId()
     std::unique_lock<std::mutex> lock(_mutex);
     std::thread::id tid = std::this_thread::get_id();
     auto uci = _usedConnections.find(tid);
-    DEBUG_LOG("trying to acquire db connection for tid {}", tid);
+    DEBUG_LOG("trying to acquire db connection for thread {}", thisThreadId());
     if (uci != _usedConnections.end()) {
         ++(uci->second.first);
         return uci->second.second;
@@ -479,7 +525,7 @@ void Database::releaseConnection(::sqlite3* connection)
     std::unique_lock<std::mutex> lock(_mutex);
     std::thread::id tid = std::this_thread::get_id();
     auto uci = _usedConnections.find(tid);
-    DEBUG_LOG("releasing db connection for tid {}", tid);
+    DEBUG_LOG("releasing db connection for thread {}", thisThreadId());
     if (uci != _usedConnections.end()) {
         if (--(uci->second.first) == 0) {
             _usedConnections.erase(tid);

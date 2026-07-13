@@ -12,7 +12,7 @@ include(FetchContent)
 include(CTest)
 enable_testing()
 
-if(NOT PROJECT_IS_TOP_LEVEL AND NOT TARGET fmt::fmt)
+if(NOT PROJECT_IS_TOP_LEVEL AND NOT TARGET fmt::fmt AND NOT USE_FMTLIB_POLYFILL)
     include(CheckCXXSourceCompiles)
     set(CMAKE_REQUIRED_FLAGS "${CMAKE_REQUIRED_FLAGS} -std=c++20")
     set(_fmt_test_source "
@@ -42,7 +42,7 @@ if(NOT PROJECT_IS_TOP_LEVEL AND NOT TARGET fmt::fmt)
     FetchContent_MakeAvailable(fmt)
     endif()
 else()
-    set(USE_FMT_POLYFILL ON)
+    set(USE_FMTLIB_POLYFILL ON)
 endif()
 
 add_subdirectory(test)
