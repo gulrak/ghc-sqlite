@@ -137,6 +137,15 @@ struct Document {
     int64_t user_id;
 };
 
+struct alignas(64) PaddedRecord
+{
+    int64_t id{};
+    char marker{};
+    int64_t score{};
+    std::string name;
+    int omitted{};
+};
+
 void register_example_structs() {
     // Method 1: Manual registration (recommended for clarity)
     db::Table<User>("users")
@@ -158,4 +167,40 @@ TEST_CASE("ORM Table Registration", "[database]")
     register_example_structs();
     auto userMeta = db::Registry::findMetadata<User>();
     CHECK(userMeta->createTableSql() == R"(CREATE TABLE IF NOT EXISTS "users" ("id" INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, "name" TEXT NOT NULL, "email" TEXT NOT NULL);)");
+}
+
+TEST_CASE("ORM field metadata uses pointer-to-member access", "[database][orm]")
+{
+    db::Table<PaddedRecord>("padded_records")
+        .column("id", &PaddedRecord::id)
+        .column("score", &PaddedRecord::score)
+        .column("name", &PaddedRecord::name)
+        .registerTable();
+
+    const auto* metadata = db::Registry::findMetadata<PaddedRecord>();
+    REQUIRE(metadata);
+
+    const auto* scoreField = metadata->findTypedFieldByMember(&PaddedRecord::score);
+    REQUIRE(scoreField);
+
+    PaddedRecord value{};
+    value.score = 125;
+    CHECK(&scoreField->get(value) == &value.score);
+    CHECK(&db::col(&PaddedRecord::score) == scoreField);
+    CHECK(metadata->findFieldByMember(&PaddedRecord::omitted) == nullptr);
+    CHECK_THROWS_AS(db::col(&PaddedRecord::omitted), db::Exception);
+
+    TemporaryDirectory t;
+    db::Database database((t.path() / "test.db").string());
+    db::Registry::syncTables(database);
+    db::Session session(database);
+
+    value.name = "aligned";
+    session.insert(value);
+    REQUIRE(value.id > 0);
+
+    const auto fetched = session.fetch<PaddedRecord>(value.id);
+    CHECK(fetched.id == value.id);
+    CHECK(fetched.score == value.score);
+    CHECK(fetched.name == value.name);
 }

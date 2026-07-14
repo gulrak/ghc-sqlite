@@ -229,7 +229,6 @@ struct BaseFieldInfo
     std::string tableTypeName;
     std::string name;
     SqlType sqlType;
-    size_t offset;
     bool isOptional;
     bool isUnique;
     std::optional<ForeignKeyInfo> fkInfo;
@@ -237,9 +236,8 @@ struct BaseFieldInfo
     BaseFieldInfo(std::string tableType,
                   std::string n,
                   SqlType type,
-                  size_t off,
-                  bool isOptional_,
-                  bool isUnique_,
+                  bool optional,
+                  bool unique,
                   const std::string& refTable = std::string(),
                   const std::string& refColumn = std::string(),
                   Action updateAction = Action::NO_ACTION,
@@ -256,9 +254,10 @@ struct FieldInfo final : BaseFieldInfo
     using table_type = StructType;
     using field_type = FieldType;
     using base_type = BaseFieldInfo;
-    using base_type::BaseFieldInfo;
-    FieldInfo(std::string name, size_t offset, bool isUnique_ = false);
-    FieldInfo(std::string name, size_t offset, const std::string& refTable = std::string(), const std::string& refColumn = std::string(), Action updateAction = Action::NO_ACTION, Action deleteAction = Action::NO_ACTION);
+    using member_pointer = FieldType StructType::*;
+
+    FieldInfo(std::string name, member_pointer member, bool unique = false);
+    FieldInfo(std::string name, member_pointer member, const std::string& refTable = std::string(), const std::string& refColumn = std::string(), Action updateAction = Action::NO_ACTION, Action deleteAction = Action::NO_ACTION);
 
     // Helper to get/set field value
     FieldType& get(StructType& obj) const;
@@ -266,6 +265,8 @@ struct FieldInfo final : BaseFieldInfo
 
     void bind(Statement& stmt, const void* obj) override;
     void fetch(Statement& stmt, void* obj, int columnIndex) override;
+
+    member_pointer member;
 };
 
 template <typename T>
@@ -639,12 +640,9 @@ public:
     template <typename StructType, typename FieldType>
     const FieldInfo<StructType, FieldType>* findTypedFieldByMember(FieldType StructType::* member) const
     {
-        auto offset = reinterpret_cast<size_t>(&(static_cast<StructType*>(nullptr)->*member));
         for (const auto& field : fields()) {
-            if (field->offset == offset) {
-                if (auto* typedField = dynamic_cast<const FieldInfo<StructType, FieldType>*>(field.get())) {
-                    return typedField;
-                }
+            if (auto* typedField = dynamic_cast<const FieldInfo<StructType, FieldType>*>(field.get()); typedField && typedField->member == member) {
+                return typedField;
             }
         }
         return nullptr;
@@ -654,14 +652,7 @@ public:
     template <typename StructType, typename FieldType>
     const BaseFieldInfo* findFieldByMember(FieldType StructType::* member) const
     {
-        auto offset = reinterpret_cast<size_t>(&(static_cast<StructType*>(nullptr)->*member));
-
-        for (const auto& field : fields()) {
-            if (field->offset == offset) {
-                return field.get();
-            }
-        }
-        return nullptr;
+        return findTypedFieldByMember<StructType, FieldType>(member);
     }
 
     bool hasField(const std::string& fieldName) const;
@@ -1131,13 +1122,12 @@ constexpr SqlType getSqlType()
 }
 
 // BaseFieldInfo ctor
-inline BaseFieldInfo::BaseFieldInfo(std::string tableType, std::string n, SqlType type, size_t off, bool isOptional_, bool isUnique_, const std::string& refTable, const std::string& refColumn, Action updateAction, Action deleteAction)
+inline BaseFieldInfo::BaseFieldInfo(std::string tableType, std::string n, SqlType type, bool optional, bool unique, const std::string& refTable, const std::string& refColumn, Action updateAction, Action deleteAction)
     : tableTypeName(std::move(tableType))
     , name(std::move(n))
     , sqlType(type)
-    , offset(off)
-    , isOptional(isOptional_)
-    , isUnique(isUnique_)
+    , isOptional(optional)
+    , isUnique(unique)
 {
     if (!refTable.empty() && !refColumn.empty()) {
         fkInfo = ForeignKeyInfo{refTable, refColumn, updateAction, deleteAction};
@@ -1146,43 +1136,45 @@ inline BaseFieldInfo::BaseFieldInfo(std::string tableType, std::string n, SqlTyp
 
 // FieldInfo
 template <typename StructType, typename FieldType>
-FieldInfo<StructType, FieldType>::FieldInfo(std::string name, size_t offset, bool isUnique_)
-    : BaseFieldInfo(typeid(StructType).name(), std::move(name), getSqlType<FieldType>(), offset, is_std_optional_v<FieldType>, isUnique_)
+FieldInfo<StructType, FieldType>::FieldInfo(std::string name, member_pointer memberPointer, bool unique)
+    : BaseFieldInfo(typeid(StructType).name(), std::move(name), getSqlType<FieldType>(), is_std_optional_v<FieldType>, unique)
+    , member(memberPointer)
 {
 }
 
 template <typename StructType, typename FieldType>
-FieldInfo<StructType, FieldType>::FieldInfo(std::string name, size_t offset, const std::string& refTable, const std::string& refColumn, Action updateAction, Action deleteAction)
-    : BaseFieldInfo(typeid(StructType).name(), std::move(name), getSqlType<FieldType>(), offset, is_std_optional_v<FieldType>, false, refTable, refColumn, updateAction, deleteAction)
+FieldInfo<StructType, FieldType>::FieldInfo(std::string name, member_pointer memberPointer, const std::string& refTable, const std::string& refColumn, Action updateAction, Action deleteAction)
+    : BaseFieldInfo(typeid(StructType).name(), std::move(name), getSqlType<FieldType>(), is_std_optional_v<FieldType>, false, refTable, refColumn, updateAction, deleteAction)
+    , member(memberPointer)
 {
 }
 
 template <typename StructType, typename FieldType>
 FieldType& FieldInfo<StructType, FieldType>::get(StructType& obj) const
 {
-    return *reinterpret_cast<FieldType*>(reinterpret_cast<std::byte*>(&obj) + offset);
+    return obj.*member;
 }
 
 template <typename StructType, typename FieldType>
 const FieldType& FieldInfo<StructType, FieldType>::get(const StructType& obj) const
 {
-    return *reinterpret_cast<const FieldType*>(reinterpret_cast<const std::byte*>(&obj) + offset);
+    return obj.*member;
 }
 
 template <typename StructType, typename FieldType>
 void FieldInfo<StructType, FieldType>::bind(Statement& stmt, const void* obj)
 {
-    auto* field = reinterpret_cast<const FieldType*>(static_cast<const char*>(obj) + offset);
+    const auto& field = get(*static_cast<const StructType*>(obj));
     if constexpr (is_std_optional_v<FieldType>) {
-        if (field->has_value()) {
-            stmt << field->value();
+        if (field.has_value()) {
+            stmt << field.value();
         }
         else {
             stmt << nullptr;
         }
     }
     else {
-        stmt << *field;
+        stmt << field;
     }
 }
 
@@ -1190,8 +1182,7 @@ template <typename StructType, typename FieldType>
 void FieldInfo<StructType, FieldType>::fetch(Statement& stmt, void* obj, int columnIndex)
 {
     (void)columnIndex;  // unused, kept for signature compatibility
-    auto* field = reinterpret_cast<FieldType*>(static_cast<char*>(obj) + offset);
-    stmt >> *field;
+    stmt >> get(*static_cast<StructType*>(obj));
 }
 
 // SelectBuilder fluent setters
@@ -1356,11 +1347,10 @@ void Table<StructType>::addField(std::vector<std::unique_ptr<BaseFieldInfo>>& fi
                                  Action updateAction,
                                  Action deleteAction)
 {
-    auto offset = reinterpret_cast<size_t>(&(static_cast<StructType*>(nullptr)->*member));
     if (isUnique)
-        fields.push_back(std::make_unique<FieldInfo<StructType, FieldType>>(name, offset, true));
+        fields.push_back(std::make_unique<FieldInfo<StructType, FieldType>>(name, member, true));
     else
-        fields.push_back(std::make_unique<FieldInfo<StructType, FieldType>>(name, offset, refTable, refColumn, updateAction, deleteAction));
+        fields.push_back(std::make_unique<FieldInfo<StructType, FieldType>>(name, member, refTable, refColumn, updateAction, deleteAction));
 }
 
 // Session template methods
@@ -1569,7 +1559,11 @@ const FieldInfo<StructType, FieldType>& col(FieldType StructType::* memberPtr)
     if (!metadata) {
         throw Exception("No metadata found for type");
     }
-    return *metadata->template findTypedFieldByMember<StructType, FieldType>(memberPtr);
+    auto* field = metadata->template findTypedFieldByMember<StructType, FieldType>(memberPtr);
+    if (!field) {
+        throw Exception("No metadata found for member");
+    }
+    return *field;
 }
 
 template <typename T>
