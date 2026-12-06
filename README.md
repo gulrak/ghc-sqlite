@@ -443,20 +443,30 @@ db::Database db{"app.db", /*concurrency=*/4};
 
 ## Logging
 
-The library uses it's own minimal logging framework. To facilitate your own logging, define
-GHC_CUSTOM_LOGGER_PROVIDED and needs to provide the macros:
- * `INFO_LOG(fmt_str, ...)`
- * `ERROR_LOG(fmt_str, ...)`
- * `WARNING_LOG(fmt_str, ...)`
- * `DEBUG_LOG(fmt_str, ...)` (only expected to be expanding to actual logging on debug builds)
+ghc::sqlite has no logging dependency. Its messages go to a handler, that can be replaced at any
+time, e.g. to forward them into the logging of an application:
 
+```cpp
+db::setLogHandler([](db::LogLevel level, std::string_view message) {
+    myLogger.log(level, "sqlite: {}", message);
+}, db::LogLevel::LLV_WARNING);
+db::setLogHandler({});  // back to the default
+```
+
+Messages below the given minimum level (default `LLV_INFO`) are not even formatted, so a disabled
+level costs nothing, and debug messages can be enabled in any build with `db::LogLevel::LLV_DEBUG`.
+The default handler writes debug and info messages, like the reports of `db::Registry::syncTables`,
+to `std::cout`, and warnings and errors to `std::cerr`. The handler may be called from any thread
+using the library, also from destructors, so it should not throw.
 
 ## Building & Running Tests
 
 The project uses CMake and Catch2 v3. In CLion, prefer building targets:
 
-- Library: `sqlite-static` (alias `ghc::sqlite`)
-- Tests: `sqlite-tests`, `cadmium-tests`
+- Library: `ghc-sqlite-static` (alias `ghc::sqlite`), it links the SQLite amalgamation
+  `ghc-sqlite3` (alias `ghc::sqlite3`), so `#include <sqlite3.h>` gives access to the C API as well
+- Tests: `sqlite-tests`, `cadmium-tests`, only built by default if ghc-sqlite is the top-level
+  project, `GHC_SQLITE_BUILD_TESTS` overrides that
 
 From the build directory/profile (example shown for a Debug profile):
 

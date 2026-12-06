@@ -13,11 +13,14 @@
 
 #include <ghc/sqlite.hpp>
 
-#include <ghc/logger.hpp>
-#include "sqlite3/sqlite3.h"
+#include <sqlite3.h>
 
 #include <algorithm>
+#include <atomic>
+#include <format>
 #include <iostream>
+#include <mutex>
+#include <string>
 
 #ifdef WITH_ENCRYPTION
 #if SQLITE_VERSION_NUMBER>=3032000
@@ -93,6 +96,80 @@ inline std::uint64_t thisThreadId() noexcept {
     } while (0)
 
 namespace ghc::sqlite {
+
+namespace {
+
+std::mutex& logHandlerMutex()
+{
+    static std::mutex mutex;
+    return mutex;
+}
+
+LogHandler& logHandlerStorage()
+{
+    static LogHandler handler;
+    return handler;
+}
+
+void defaultLogHandler(LogLevel level, std::string_view message)
+{
+    switch (level) {
+        case LogLevel::LLV_DEBUG:
+            std::cout << "DEBUG: " << message << '\n';
+            break;
+        case LogLevel::LLV_INFO:
+            std::cout << message << '\n';
+            break;
+        case LogLevel::LLV_WARNING:
+            std::cerr << "WARNING: " << message << '\n';
+            break;
+        case LogLevel::LLV_ERROR:
+            std::cerr << "ERROR: " << message << '\n';
+            break;
+    }
+}
+
+void log(LogLevel level, std::string_view message)
+{
+    LogHandler handler;
+    {
+        // The handler is called outside of the lock, so it may log or set another handler itself.
+        std::lock_guard<std::mutex> lock(logHandlerMutex());
+        handler = logHandlerStorage();
+    }
+    if (handler) {
+        handler(level, message);
+    }
+    else {
+        defaultLogHandler(level, message);
+    }
+}
+
+// Messages below this level are not even formatted, see the *_LOG macros below.
+constinit std::atomic<LogLevel> minLogLevel{LogLevel::LLV_INFO};
+
+bool logEnabled(LogLevel level) noexcept
+{
+    return level >= minLogLevel.load(std::memory_order_relaxed);
+}
+
+}  // namespace
+
+// Internal logging, the arguments are only evaluated and formatted when the level is enabled.
+#define GHC_SQLITE_LOG(level, ...) do { if (logEnabled(level)) { log(level, std::format(__VA_ARGS__)); } } while (0)
+#define DEBUG_LOG(...) GHC_SQLITE_LOG(LogLevel::LLV_DEBUG, __VA_ARGS__)
+#define INFO_LOG(...) GHC_SQLITE_LOG(LogLevel::LLV_INFO, __VA_ARGS__)
+#define WARNING_LOG(...) GHC_SQLITE_LOG(LogLevel::LLV_WARNING, __VA_ARGS__)
+#define ERROR_LOG(...) GHC_SQLITE_LOG(LogLevel::LLV_ERROR, __VA_ARGS__)
+
+void setLogHandler(LogHandler handler, LogLevel minLevel)
+{
+    {
+        std::lock_guard<std::mutex> lock(logHandlerMutex());
+        logHandlerStorage() = std::move(handler);
+    }
+    minLogLevel.store(minLevel, std::memory_order_relaxed);
+}
 
 //-------------------------------------------------------------------------------------------------
 
@@ -616,8 +693,7 @@ void Registry::doSyncTables(Database& db) const
 
     for (const auto& table : _tables) {
         if (existingTables.find(table->tableName()) == existingTables.end()) {
-            std::cout << "Missing table '" << table->tableName() << "'. Create with:\n";
-            std::cout << table->createTableSql() << "\n";
+            INFO_LOG("Missing table '{}'. Create with:\n{}", table->tableName(), table->createTableSql());
             Transaction transaction(session);
             Statement createStmt(session, table->createTableSql());
             // Unique columns are declared UNIQUE inline, which already creates their index.
@@ -631,7 +707,7 @@ void Registry::doSyncTables(Database& db) const
                 Transaction transaction(session);
                 for (const auto* field : missing) {
                     auto sql = addColumnSql(table->tableName(), *field);
-                    std::cout << "Adding column with: " << sql << "\n";
+                    INFO_LOG("Adding column with: {}", sql);
                     Statement alterStmt(session, sql);
                     alterStmt.step();
                 }
@@ -644,7 +720,7 @@ void Registry::doSyncTables(Database& db) const
                 return it != schema.end() && !it->isOptional && field->isOptional;
             });
             if (relaxed) {
-                std::cout << "Rebuilding table '" << table->tableName() << "' for columns that became optional\n";
+                INFO_LOG("Rebuilding table '{}' for columns that became optional", table->tableName());
                 rebuildTable(db, *table);
             }
         }
@@ -791,24 +867,24 @@ std::set<std::vector<std::string>> Registry::getSQLiteUniqueIndexes(Database& db
 std::vector<const BaseFieldInfo*> Registry::analyzeTableDifferences(Database& db, const std::string& tableName, const std::vector<SQLiteTableInfo>& existing, const std::vector<std::unique_ptr<BaseFieldInfo>>& required)
 {
     std::vector<const BaseFieldInfo*> missing;
-    std::cout << "Analyzing table '" << tableName << "':\n";
+    INFO_LOG("Analyzing table '{}':", tableName);
     // Check for missing columns
     for (const auto& reqCol : required) {
         auto it = std::find_if(existing.begin(), existing.end(), [&reqCol](const SQLiteTableInfo& info) { return info.name == reqCol->name; });
 
         if (it == existing.end()) {
-            std::cout << "Missing column: " << reqCol->name << "\n";
+            INFO_LOG("Missing column: {}", reqCol->name);
             missing.push_back(reqCol.get());
         }
         else {
             if (it->isOptional != reqCol->isOptional) {
-                std::cout << "Column '" << it->name << "' optional mismatch: " << it->isOptional << " != " << reqCol->isOptional << "\n";
+                INFO_LOG("Column '{}' optional mismatch: {} != {}", it->name, it->isOptional, reqCol->isOptional);
             }
             if (it->isUnique != reqCol->isUnique) {
-                std::cout << "Column '" << it->name << "' unique mismatch: " << it->isUnique << " != " << reqCol->isUnique << "\n";
+                INFO_LOG("Column '{}' unique mismatch: {} != {}", it->name, it->isUnique, reqCol->isUnique);
             }
             if (it->fkInfo != reqCol->fkInfo) {
-                std::cout << "Column '" << it->name << "' foreign key mismatch: " << it->fkInfo.has_value() << " != " << reqCol->fkInfo.has_value() << "\n";
+                INFO_LOG("Column '{}' foreign key mismatch: {} != {}", it->name, it->fkInfo.has_value(), reqCol->fkInfo.has_value());
             }
         }
     }
@@ -818,10 +894,16 @@ std::vector<const BaseFieldInfo*> Registry::analyzeTableDifferences(Database& db
         auto it = std::find_if(required.begin(), required.end(), [&existCol](const std::unique_ptr<BaseFieldInfo>& info) { return info->name == existCol.name; });
 
         if (it == required.end()) {
-            std::cout << "Extra column found: " << existCol.name << "\n";
+            INFO_LOG("Extra column found: {}", existCol.name);
         }
     }
     return missing;
 }
 
 }  // namespace ghc::sqlite
+
+#undef ERROR_LOG
+#undef WARNING_LOG
+#undef INFO_LOG
+#undef DEBUG_LOG
+#undef GHC_SQLITE_LOG

@@ -1,6 +1,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <ghc/sqlite.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <functional>
 #include <future>
@@ -10,7 +11,10 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <thread>
+#include <utility>
+#include <vector>
 
 #include "tempdir.hpp"
 
@@ -720,4 +724,50 @@ TEST_CASE("ORM schema sync rebuilds a table whose column became optional", "[orm
     // the foreign key of the child table still works after the rebuild
     CHECK(session.remove(records[0]) == 1);
     CHECK(session.fetchAll<RelaxedChild>().empty());
+}
+
+TEST_CASE("ORM schema sync reports through the log handler", "[orm]")
+{
+    struct LogRecord
+    {
+        int id{0};
+        std::string name;
+    };
+    TemporaryDirectory t;
+    db::Table<LogRecord>("log_records").column("id", &LogRecord::id).column("name", &LogRecord::name).registerTable();
+    db::Database db((t.path() / "test.db").string());
+    db.execute("CREATE TABLE log_records (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, name TEXT NOT NULL, legacy TEXT);");
+    std::vector<std::pair<db::LogLevel, std::string>> messages;
+    db::setLogHandler([&messages](db::LogLevel level, std::string_view message) { messages.emplace_back(level, std::string(message)); });
+    auto report = captureCout([&] { db::Registry::syncTables(db); });
+    db::setLogHandler({});
+    CHECK(report.empty());
+    CHECK(std::ranges::count(messages, std::pair{db::LogLevel::LLV_INFO, std::string("Extra column found: legacy")}) == 1);
+    CHECK(std::ranges::none_of(messages, [](const auto& message) { return message.second.ends_with('\n'); }));
+    auto defaultReport = captureCout([&] { db::Registry::syncTables(db); });
+    CHECK(defaultReport.find("Extra column found: legacy\n") != std::string::npos);
+}
+
+TEST_CASE("Log handler minimum level filters messages", "[log]")
+{
+    TemporaryDirectory t;
+    db::Database db((t.path() / "test.db").string());
+    std::vector<std::pair<db::LogLevel, std::string>> messages;
+    auto collect = [&messages](db::LogLevel level, std::string_view message) { messages.emplace_back(level, std::string(message)); };
+    auto debugCount = [&messages] { return std::ranges::count_if(messages, [](const auto& message) { return message.first == db::LogLevel::LLV_DEBUG; }); };
+
+    db::setLogHandler(collect);
+    db.execute("CREATE TABLE a (id INTEGER);");
+    CHECK(debugCount() == 0);
+
+    db::setLogHandler(collect, db::LogLevel::LLV_DEBUG);
+    db.execute("CREATE TABLE b (id INTEGER);");
+    CHECK(debugCount() > 0);
+    CHECK(std::ranges::any_of(messages, [](const auto& message) { return message.second.starts_with("releasing db connection for thread "); }));
+
+    messages.clear();
+    db::setLogHandler(collect, db::LogLevel::LLV_ERROR);
+    db.execute("CREATE TABLE c (id INTEGER);");
+    CHECK(messages.empty());
+    db::setLogHandler({});
 }

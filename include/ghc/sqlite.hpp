@@ -27,6 +27,7 @@
 
 #include <condition_variable>
 #include <cstddef>
+#include <functional>
 #include <list>
 #include <map>
 #include <mutex>
@@ -44,9 +45,9 @@
 #include <variant>
 #include <vector>
 
-#define GHC_SQLITE_VERSION "1.0.0"
+#define GHC_SQLITE_VERSION "1.1.0"
 #define GHC_SQLITE_VERSION_MAJOR 1
-#define GHC_SQLITE_VERSION_MINOR 0
+#define GHC_SQLITE_VERSION_MINOR 1
 #define GHC_SQLITE_VERSION_PATCH 0
 
 extern "C" {
@@ -117,6 +118,20 @@ std::string join(R&& r, std::string_view delimiter);
 std::string quoteIdent(std::string_view name);
 
 }
+
+/// The severity of a message from ghc::sqlite. The prefix avoids clashes with
+/// common macros like DEBUG or ERROR (the latter from windows.h).
+enum class LogLevel { LLV_DEBUG, LLV_INFO, LLV_WARNING, LLV_ERROR };
+
+/// Receives the log messages of ghc::sqlite, they have no trailing newline.
+/// It can be called from any thread that uses the library, also while a destructor runs, so it should not throw.
+using LogHandler = std::function<void(LogLevel level, std::string_view message)>;
+
+/// Set the function receiving the log messages, e.g. to forward them into an application's logging.
+/// Messages below minLevel are not even formatted, so a disabled level costs nothing.
+/// An empty handler restores the default, that writes debug and info messages (like the reports of
+/// Registry::syncTables) to std::cout and warnings and errors to std::cerr.
+void setLogHandler(LogHandler handler, LogLevel minLevel = LogLevel::LLV_INFO);
 
 /// An exception class for Exceptions during database activities.
 class Exception : public std::runtime_error

@@ -2,9 +2,8 @@ set_property(GLOBAL PROPERTY CTEST_TARGETS_ADDED 1)
 
 FetchContent_Declare(
     Catch2
-    GIT_REPOSITORY https://github.com/catchorg/Catch2.git
-    GIT_TAG v3.6.0
-    GIT_SHALLOW TRUE
+    URL "https://github.com/catchorg/Catch2/archive/refs/tags/v3.6.0.tar.gz"
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE
 )
 set(CATCH_BUILD_TESTING OFF)
 set(CATCH_INSTALL_DOCS OFF)
